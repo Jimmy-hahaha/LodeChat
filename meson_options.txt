@@ -1,0 +1,10 @@
+option('linker',
+    type : 'combo',
+    choices : ['auto', 'mold', 'default'],
+    value : 'auto',
+    description : 'Linker backend: auto | mold | default')
+
+option('readline',
+    type : 'feature',
+    value : 'auto',
+    description : 'Use GNU readline for line editing when available')
