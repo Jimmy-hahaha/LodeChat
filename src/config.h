@@ -32,7 +32,7 @@ using json = nlohmann::json;
 // ───────── 配置：定位 / 读写 config.json，环境变量优先，缺项交互式补问 ─────────
 namespace cfg {
 
-// ───────── 路径探测：定位可执行文件、家目录与平台约定的配置目录 ─────────
+// ───────── 路径探测：定位可执行文件、家目录与平台约定的配置/缓存目录 ─────────
 inline fs::path getExecutablePath() {
 #if defined(_WIN32)
     wchar_t buf[MAX_PATH];
@@ -85,7 +85,23 @@ inline fs::path getUserConfigDir(const std::string& appName) {
 #endif
 }
 
-// ───────── 配置查找：LODECHAT_CONFIG → 用户配置目录 → 可执行文件目录 → 当前工作目录 ─────────
+inline fs::path getUserCacheDir(const std::string& appName) {
+#if defined(_WIN32)
+    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+    if (local) return fs::path(local) / appName / "Cache";
+    return {};
+#elif defined(__APPLE__)
+    return getHomeDir() / "Library" / "Caches" / appName;
+#elif defined(__linux__)
+    const char* xdg = std::getenv("XDG_CACHE_HOME");
+    if (xdg && *xdg) return fs::path(xdg) / appName;
+    return getHomeDir() / ".cache" / appName;
+#else
+    return getHomeDir() / ("." + appName) / "cache";
+#endif
+}
+
+// ───────── 配置定位：按环境变量 → 用户配置目录 → 可执行文件旁 → 当前目录查找 ─────────
 inline fs::path locateConfigFile(const std::string& appName,
                                  const std::string& fileName = "config.json") {
     if (const char* env = std::getenv("LODECHAT_CONFIG")) {
@@ -105,6 +121,44 @@ inline fs::path locateConfigFile(const std::string& appName,
     if (fs::exists(cwdConfig)) return cwdConfig;
 
     return userConfig;
+}
+
+// ───────── 地址规整：把 0.0.0.0 / :: 这类监听地址改写成回环地址 ─────────
+inline std::string normalize_client_host(const std::string& url) {
+    const size_t scheme_end = url.find("://");
+    if (scheme_end == std::string::npos) return url;
+
+    const size_t host_begin = scheme_end + 3;
+    size_t host_end = url.find_first_of("/?#", host_begin);
+    if (host_end == std::string::npos) host_end = url.size();
+
+    std::string authority = url.substr(host_begin, host_end - host_begin);
+    if (authority.empty()) return url;
+
+    std::string userinfo;
+    if (size_t at = authority.rfind('@'); at != std::string::npos) {
+        userinfo = authority.substr(0, at + 1);
+        authority = authority.substr(at + 1);
+    }
+
+    std::string host = authority, suffix;
+    if (host.empty()) return url;
+    if (host.front() == '[') {
+        const size_t close = host.find(']');
+        if (close == std::string::npos) return url;
+        host = host.substr(0, close + 1);
+        suffix = authority.substr(close + 1);
+    } else if (size_t colon = host.rfind(':'); colon != std::string::npos) {
+        host = host.substr(0, colon);
+        suffix = authority.substr(colon);
+    }
+
+    std::string replacement;
+    if (host == "0.0.0.0") replacement = "127.0.0.1";
+    else if (host == "::" || host == "[::]") replacement = "[::1]";
+    else return url;
+
+    return url.substr(0, host_begin) + userinfo + replacement + suffix + url.substr(host_end);
 }
 
 // ───────── JSON 读写：config.json 的载入、保存与默认模板 ─────────
@@ -264,6 +318,11 @@ inline std::string api_key = {};
 
 inline fs::path config_path() {
     return cfg::locateConfigFile("LodeChat");
+}
+
+// ───────── 缓存目录：模型列表等本地缓存放在平台约定的用户缓存目录 ─────────
+inline fs::path cache_dir() {
+    return cfg::getUserCacheDir("LodeChat");
 }
 
 // ───────── 配置写回：只覆盖四个键，文件中已有的其他键（debug / log_level 等）保持不动 ─────────

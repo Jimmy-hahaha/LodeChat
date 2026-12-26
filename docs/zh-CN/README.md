@@ -26,8 +26,11 @@
 ```bash
 mkdir build && cd build
 cmake .. && cmake --build .
-./config_tool    # 问答式生成配置（不联网）
-./LodeChat       # 打印 Logo，等待 >>> 提示符
+./config_tool              # 问答式生成配置（不联网）
+./config_tool config --show # 打印当前配置
+./config_tool models        # 列出已配置的模型
+./config_tool version       # 版本与构建信息
+./LodeChat                 # 打印 Logo，等待 >>> 提示符
 ```
 
 构建依赖 CMake ≥ 3.20、支持 C++20 的编译器、OpenSSL 与 Threads；可选 `fmt`（存在时自动启用）、`mold` 链接器（自动探测，也可用 `-DLODECHAT_LINKER=` 指定，也可设为 `default` 关闭）与 GNU `readline`（Linux / macOS 上自动探测，缺失时回退为 `std::getline`；Windows 不需要）。构建产物：
@@ -35,7 +38,7 @@ cmake .. && cmake --build .
 | 可执行文件 | 用途 |
 | --- | --- |
 | `LodeChat` | 对话客户端 |
-| `config_tool` | 配置工具，问答式填写 `base_url` / `api_key` / `current_model`，直接回车保持原值 |
+| `config_tool` | 配置工具；无参数问答式填写 `base_url` / `api_key` / `current_model`，另有 `config` / `models` / `version` 子命令 |
 
 ## 配置项
 
@@ -128,13 +131,13 @@ API_URL=http://127.0.0.1:8088 API_KEY=<key> ./LodeChat
 
 ## 日志与渲染
 
-**日志**默认写在可执行文件所在目录（和 `LodeChat`、`config_tool` 放在一起，通常是 `build/openai.log`），同时打印到终端；用 `LODE_LOG_FILE` 可以指定其他路径。启动时的工作目录不再影响日志位置：
+**日志**默认只打印到终端，不创建日志文件；用 `LODE_LOG_FILE` 可以指定路径并同时写入文件（例如 `LODE_LOG_FILE=build/openai.log`）：
 
 ```text
 [2026-10-01 14:18:07.512] [error] GET /v1/models failed: cannot connect to http://127.0.0.1:8088
 ```
 
-设 `LODE_LOG_CONSOLE=0`（或 `off`）可关掉终端输出、只写文件。日志级别 `warn` 及以上立即落盘。
+设 `LODE_LOG_CONSOLE=0`（或 `off`）可关掉终端输出。启用文件日志时，日志级别 `warn` 及以上立即落盘。
 
 **Markdown 渲染**由内置渲染器完成，覆盖标题、列表（含嵌套）、代码块、表格、引用块、分隔线等，无需额外依赖。
 

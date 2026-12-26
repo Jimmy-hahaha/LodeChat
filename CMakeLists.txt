@@ -118,7 +118,7 @@ target_link_libraries(LodeChat
         $<$<BOOL:${fmt_FOUND}>:fmt::fmt>
 )
 
-# config_tool 只用 json + spdlog（header-only），不需要 OpenSSL
+# ───────── config_tool：仅链接 json + spdlog（header-only），不依赖 OpenSSL ─────────
 target_link_libraries(config_tool
     PRIVATE
         Threads::Threads

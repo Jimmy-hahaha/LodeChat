@@ -11,21 +11,15 @@
 #include "spdlog/spdlog.h"
 
 #include "config.h"
+#include "log.h"
 #include "lineedit.h"
 
 using json = nlohmann::json;
 
-// ───────── 日志：统一走 openai logger，未注册时退回默认 logger ─────────
-inline void log_models_error(const std::string& msg) {
-    auto logger = spdlog::get("openai");
-    if (logger) logger->error("{}", msg);
-    else spdlog::error("{}", msg);
-}
-
 // ───────── 拉取模型：GET /v1/models，兼容 data[].id 与 models[].name，去重后返回 ─────────
 
 inline std::string clean_base_url() {
-    std::string url = base_url;
+    std::string url = cfg::normalize_client_host(base_url);
     while (!url.empty() && url.back() == '/') url.pop_back();
     if (url.size() > 3 && url.compare(url.size() - 3, 3, "/v1") == 0) {
         url.erase(url.size() - 3);
@@ -35,11 +29,11 @@ inline std::string clean_base_url() {
 
 inline std::optional<std::vector<std::string>> fetch_models() {
     if (base_url.empty()) {
-        log_models_error("fetch_models: base_url is not set");
+        log_error("fetch_models: base_url is not set");
         return std::nullopt;
     }
 
-    httplib::Client cli(base_url);
+    httplib::Client cli(cfg::normalize_client_host(base_url));
     cli.set_connection_timeout(10);
     cli.set_read_timeout(30);
 
@@ -50,12 +44,12 @@ inline std::optional<std::vector<std::string>> fetch_models() {
 
     auto res = cli.Get("/v1/models", headers);
     if (!res) {
-        log_models_error("GET /v1/models failed: cannot connect to " + base_url);
+        log_error("GET /v1/models failed: cannot connect to " + base_url);
         std::cout << "Cannot connect to " << clean_base_url() << "\n";
         return std::nullopt;
     }
     if (res->status != 200) {
-        log_models_error("GET /v1/models failed: HTTP " + std::to_string(res->status) +
+        log_error("GET /v1/models failed: HTTP " + std::to_string(res->status) +
                          " - " + res->body);
         std::cout << "Endpoint returned HTTP " << res->status << "\n";
         return std::nullopt;
@@ -80,14 +74,14 @@ inline std::optional<std::vector<std::string>> fetch_models() {
             }
         }
     } catch (const std::exception& e) {
-        log_models_error(std::string("GET /v1/models returned invalid JSON: ") + e.what());
+        log_error(std::string("GET /v1/models returned invalid JSON: ") + e.what());
         std::cout << "Endpoint returned invalid JSON.\n";
         return std::nullopt;
     }
 
     result.erase(std::unique(result.begin(), result.end()), result.end());
     if (result.empty()) {
-        log_models_error("GET /v1/models returned an empty list");
+        log_error("GET /v1/models returned an empty list");
         std::cout << "Endpoint returned no models.\n";
         return std::nullopt;
     }

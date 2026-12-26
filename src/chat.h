@@ -12,7 +12,7 @@ using json = nlohmann::json;
 
 // ───────── 发起请求：stream=true，响应按行回调给上层，连接超时 50s / 读取超时 600s ─────────
 inline void get_answer(const json& messages, bool enable_thinking, std::function<void(std::string_view)> chunk_handler){
-    httplib::Client cli(base_url);
+    httplib::Client cli(cfg::normalize_client_host(base_url));
     cli.set_connection_timeout(50);
     cli.set_read_timeout(600);
     json body = {
@@ -51,11 +51,11 @@ inline void get_answer(const json& messages, bool enable_thinking, std::function
         }
     );
     if (!res) {
-        spdlog::error("HTTP request failed: cannot connect to {}", base_url);
+        log_error("HTTP request failed: cannot connect to " + cfg::normalize_client_host(base_url));
         return;
     }
     if (res->status != 200) {
-        spdlog::error("API error: HTTP {} - {}", res->status, res->body);
+        log_error("API error: HTTP " + std::to_string(res->status) + " - " + res->body);
         return;
     }
 }

@@ -8,6 +8,7 @@
 #include <iostream>
 #include <optional>
 #include <ostream>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -284,7 +285,7 @@ public:
                 if (!degraded && sl_active()) blk_erase(total);
                 if (!degraded) {
                     if (!f.header_done) {
-                        emit(plain_table(f));
+                        emit(plain_table(f, &hooks_));
                     } else {
                         emit_block(render_fitted_table(f));
                     }
@@ -331,14 +332,36 @@ public:
         size_t i = 0;
         while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
         if (i < s.size() && s[i] == '|') ++i;
-        for (; i < s.size(); ++i) {
+        for (; i < s.size();) {
             if (s[i] == '\\' && i + 1 < s.size() && s[i+1] == '|') {
-                cur += '|'; ++i;
+                cur += '|'; i += 2;
+            } else if (s[i] == '`') {
+                size_t run = 1;
+                while (i + run < s.size() && s[i + run] == '`') ++run;
+                std::string fence(run, '`');
+                cur.append(fence);
+                i += run;
+                while (i < s.size()) {
+                    if (s[i] == '`') {
+                        size_t close = 1;
+                        while (i + close < s.size() && s[i + close] == '`') ++close;
+                        if (close == run) {
+                            cur.append(fence);
+                            i += run;
+                            break;
+                        }
+                        cur.append(std::string(close, '`'));
+                        i += close;
+                    } else {
+                        cur += s[i++];
+                    }
+                }
             } else if (s[i] == '|') {
                 cells.push_back(trim(cur));
                 cur.clear();
+                ++i;
             } else {
-                cur += s[i];
+                cur += s[i++];
             }
         }
         std::string last = trim(cur);
@@ -377,9 +400,21 @@ public:
             || (cp >= 0xFFE0 && cp <= 0xFFE6)
             || (cp >= 0x1F300 && cp <= 0x1FAFF);
     }
+    static size_t ansi_len(const std::string& s, size_t i) {
+        if (i >= s.size() || static_cast<unsigned char>(s[i]) != 0x1b) return 0;
+        size_t j = i + 1;
+        if (j >= s.size()) return 1;
+        if (s[j] == '[') {
+            ++j;
+            while (j < s.size() && !(s[j] >= '@' && s[j] <= '~')) ++j;
+            return (j < s.size()) ? j + 1 - i : s.size() - i;
+        }
+        return 2;
+    }
     static size_t display_width(const std::string& s) {
         size_t w = 0, i = 0;
         while (i < s.size()) {
+            if (size_t a = ansi_len(s, i)) { i += a; continue; }
             auto [cp, n] = DelimScanner::decode(s, i);
             w += is_wide_cp(cp) ? 2 : 1;
             i += n;
@@ -411,7 +446,16 @@ public:
         std::vector<std::string> lines;
         std::string line;
         size_t used = 0, i = 0;
+        std::string style;
         while (i < s.size()) {
+            if (size_t a = ansi_len(s, i)) {
+                std::string seq = s.substr(i, a);
+                line += seq;
+                if (seq.size() >= 2 && seq[1] == '[' && seq.back() == 'm')
+                    style = seq;
+                i += a;
+                continue;
+            }
             auto [cp, n] = DelimScanner::decode(s, i);
             if (cp == '\n') {
                 lines.push_back(line);
@@ -425,6 +469,7 @@ public:
                 lines.push_back(line);
                 line.clear();
                 used = 0;
+                if (!style.empty()) line += style;
             }
             line.append(s, i, n);
             used += cw;
@@ -433,7 +478,21 @@ public:
         lines.push_back(line);
         return lines;
     }
-    static std::string plain_table(const Frame& f) {
+    static std::string cell_text(const std::string& s, const RenderHooks* hooks) {
+        RenderHooks h = hooks ? *hooks : default_hooks();
+        StreamRenderer r(h);
+        r.set_provisional(false);
+        r.scan_inline(s);
+        r.force_close_inline();
+        return r.buffered_output();
+    }
+    static std::vector<std::string> cell_row(const std::vector<std::string>& cells,
+                                             const RenderHooks* hooks) {
+        std::vector<std::string> out;
+        for (auto& c : cells) out.push_back(cell_text(c, hooks));
+        return out;
+    }
+    static std::string plain_table(const Frame& f, const RenderHooks* hooks = nullptr) {
         auto join = [](const std::vector<std::string>& cells) {
             std::string row;
             for (size_t i = 0; i < cells.size(); ++i) {
@@ -443,35 +502,41 @@ public:
             return row;
         };
         std::string out;
-        if (!f.headers.empty()) out += join(f.headers) + "\n";
-        for (auto& r : f.rows) out += join(r) + "\n";
+        auto headers = cell_row(f.headers, hooks);
+        if (!headers.empty()) out += join(headers) + "\n";
+        for (auto& r : f.rows) out += join(cell_row(r, hooks)) + "\n";
         return out;
     }
-    static std::string render_table(const Frame& f, size_t max_width = 0) {
-        size_t cols = f.headers.size();
-        for (auto& r : f.rows) cols = std::max(cols, r.size());
+    static std::string render_table(const Frame& f, size_t max_width = 0,
+                                    const RenderHooks* hooks = nullptr) {
+        auto headers = cell_row(f.headers, hooks);
+        std::vector<std::vector<std::string>> rows;
+        for (auto& r : f.rows) rows.push_back(cell_row(r, hooks));
+        size_t cols = headers.size();
+        for (auto& r : rows) cols = std::max(cols, r.size());
         if (cols == 0) return "";
         std::vector<size_t> w(cols, 3);
         auto upd = [&](const std::vector<std::string>& row) {
             for (size_t c = 0; c < row.size(); ++c)
                 w[c] = std::max(w[c], display_width(row[c]));
         };
-        upd(f.headers);
-        for (auto& r : f.rows) upd(r);
+        upd(headers);
+        for (auto& r : rows) upd(r);
 
         std::vector<size_t> min_w(cols, 1);
         auto mark_min = [&](const std::vector<std::string>& row) {
             for (size_t c = 0; c < row.size(); ++c) {
                 size_t i = 0;
                 while (i < row[c].size()) {
+                    if (size_t a = ansi_len(row[c], i)) { i += a; continue; }
                     auto [cp, n] = DelimScanner::decode(row[c], i);
                     if (is_wide_cp(cp)) min_w[c] = 2;
                     i += n;
                 }
             }
         };
-        mark_min(f.headers);
-        for (auto& r : f.rows) mark_min(r);
+        mark_min(headers);
+        for (auto& r : rows) mark_min(r);
         const size_t overhead = 3 * cols + 2;
         size_t sum_min = 0;
         for (size_t x : min_w) sum_min += x;
@@ -521,8 +586,8 @@ public:
                     out += "\n";
                 }
             };
-            plain_line(f.headers, true);
-            for (auto& r : f.rows) plain_line(r, false);
+            plain_line(headers, true);
+            for (auto& r : rows) plain_line(r, false);
             return out;
         }
 
@@ -570,19 +635,19 @@ public:
             }
         };
         hline("\u250c", "\u252c", "\u2510");
-        row_line(f.headers, true);
+        row_line(headers, true);
         hline("\u251c", "\u253c", "\u2524");
-        for (auto& r : f.rows) row_line(r, false);
+        for (auto& r : rows) row_line(r, false);
         hline("\u2514", "\u2534", "\u2518");
         return out;
     }
     std::string render_fitted_table(const Frame& f) const {
         int view = line_cols_ > 0 ? line_cols_ : cols_;
-        if (view <= 0) return render_table(f);
+        if (view <= 0) return render_table(f, 0, &hooks_);
         size_t max_width = static_cast<size_t>(view);
         size_t prefix_width = display_width(current_prefix());
         max_width = (max_width > prefix_width) ? max_width - prefix_width : 0;
-        return render_table(f, max_width);
+        return render_table(f, max_width, &hooks_);
     }
 private:
     enum class Pending { Hold, Para, Block };
@@ -920,7 +985,7 @@ private:
                     blk_erase(degraded ? cur : total);
                 if (!degraded) {
                     if (!f.header_done) {
-                        emit(plain_table(f));
+                        emit(plain_table(f, &hooks_));
                     } else {
                         emit_block(render_fitted_table(f));
                     }
@@ -1305,7 +1370,7 @@ private:
             return;
         }
         echo_flush();
-        sl_apply(/*strip_tail=*/false);
+        sl_apply(false);
         emit_raw("\n");
         if (out_) out_->flush();
         sl_reset();
@@ -1370,7 +1435,7 @@ inline RenderHooks default_hooks() {
             case Delim::MathInline:  return "\x1b[35m" + f.buf + "\x1b[39m";
             case Delim::Fence:       return "\x1b[32m" + f.buf + "\x1b[39m";
             case Delim::MathDisplay: return "\x1b[35m" + f.buf + "\x1b[39m\n";
-            case Delim::Table:       return StreamRenderer::render_table(f);
+            case Delim::Table:       return StreamRenderer::render_table(f, 0, nullptr);
             default:                 return f.buf;
         }
     };

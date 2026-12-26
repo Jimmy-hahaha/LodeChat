@@ -19,9 +19,7 @@ int main() {
     init_config();
     if (api_key.empty()) {
         const std::string msg = "No valid api key. Set API_KEY (or OPENAI_API_KEY), or put api_key in config file.";
-        auto logger = spdlog::get("openai");
-        if (logger) logger->error("{}", msg);
-        else spdlog::error("{}", msg);
+        log_error(msg);
         std::cerr << msg << std::endl;
         return 1;
     }
@@ -35,9 +33,7 @@ int main() {
     // ───────── 选模型：配置里没有列表时从端点拉取，并让用户选择 ─────────
     if (!ensure_model_selected()) {
         const std::string msg = "No model selected. Set \"models\" in the config file or run /models.";
-        auto logger = spdlog::get("openai");
-        if (logger) logger->error("{}", msg);
-        else spdlog::error("{}", msg);
+        log_error(msg);
         std::cerr << msg << std::endl;
         return 1;
     }
@@ -64,7 +60,7 @@ int main() {
 
         if (full_Question.empty()) continue;
 
-        // 历史只追加：已发出去的前缀永远不改，服务端才能按前缀命中缓存
+        // ───────── 历史只追加：已发出的前缀不改，服务端才能命中缓存 ─────────
         history.push_back({{"role", "user"}, {"content", full_Question}});
         current_answer.clear();
         current_reasoning.clear();
@@ -106,8 +102,7 @@ int main() {
         stop_spin();
         r.finish();
 
-        // 原样写回本轮生成的内容（含思考），下一轮前缀与 KV 缓存中的 token 完全对齐；
-        // 请求失败（什么都没收到）时不写空 assistant，避免污染历史前缀
+        // ───────── 回写原样内容对齐前缀与 KV 缓存，失败请求不写空 assistant ─────────
         if (!current_answer.empty() || !current_reasoning.empty()) {
             json assistant = {{"role", "assistant"}, {"content", current_answer}};
             if (!current_reasoning.empty()) assistant["reasoning_content"] = current_reasoning;

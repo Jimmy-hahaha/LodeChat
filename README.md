@@ -57,7 +57,7 @@ meson compile -C build-meson
 
 ### 2. 配置
 
-首次启动会交互式问一遍 `base_url` 与 `api_key`（后者输入隐藏）并自动落盘，也可以直接跑 `./config_tool` 问答式生成，或手写：
+首次启动会交互式问一遍 `base_url` 与 `api_key`（后者输入隐藏）并自动落盘，也可以跑 `./config_tool` 问答式生成，或用 `config_tool config --show` / `models` / `version` 查看，或手写：
 
 ```json
 {

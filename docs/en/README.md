@@ -26,8 +26,11 @@ A lightweight terminal LLM chat client: streaming output, thinking content and l
 ```bash
 mkdir build && cd build
 cmake .. && cmake --build .
-./config_tool    # generate the config interactively (no network access)
-./LodeChat       # prints the logo and waits for the >>> prompt
+./config_tool               # generate the config interactively (no network access)
+./config_tool config --show # print the current config
+./config_tool models        # list configured models
+./config_tool version       # print version and build info
+./LodeChat                  # prints the logo and waits for the >>> prompt
 ```
 
 Requires CMake ≥ 3.20, a C++20 compiler, OpenSSL and Threads; optional `fmt` (enabled when present), the `mold` linker (auto-detected, or set `-DLODECHAT_LINKER=`, including `default` to opt out) and GNU `readline` (auto-detected on Linux / macOS, falling back to `std::getline`; not needed on Windows). Two executables are produced:
@@ -35,7 +38,7 @@ Requires CMake ≥ 3.20, a C++20 compiler, OpenSSL and Threads; optional `fmt` (
 | Executable | Purpose |
 | --- | --- |
 | `LodeChat` | the chat client |
-| `config_tool` | a wizard for `base_url` / `api_key` / `current_model`; press Enter to keep the current value |
+| `config_tool` | config wizard plus `config` / `models` / `version` subcommands; no args runs the wizard |
 
 ## Configuration
 
@@ -128,13 +131,13 @@ Line editing has two flavours: on Linux / macOS, GNU readline is used when detec
 
 ## Logging and rendering
 
-**Logging** writes `openai.log` next to the executable (alongside `LodeChat` and `config_tool`, usually `build/openai.log`) and echoes to the terminal; set `LODE_LOG_FILE` to use another path. The directory you launch from no longer affects where the log lands:
+**Logging** only prints to the terminal by default and creates no log file; set `LODE_LOG_FILE` to also write to a file (for example `LODE_LOG_FILE=build/openai.log`):
 
 ```text
 [2026-10-01 14:18:07.512] [error] GET /v1/models failed: cannot connect to http://127.0.0.1:8088
 ```
 
-Set `LODE_LOG_CONSOLE=0` (or `off`) to write the file only. Messages at `warn` and above are flushed immediately.
+Set `LODE_LOG_CONSOLE=0` (or `off`) to disable terminal output. Messages at `warn` and above are flushed immediately when file logging is enabled.
 
 **Markdown rendering** is handled by the built-in renderer, covering headings, lists (including nesting), code blocks, tables, block quotes and rules, with no extra dependency.
 
